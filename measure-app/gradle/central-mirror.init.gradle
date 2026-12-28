@@ -1,0 +1,17 @@
+// Optional: ./gradlew --init-script gradle/central-mirror.init.gradle testDebugUnitTest
+// repo.maven.apache.org answers 429 (per-IP download limit) for Robolectric's large jars on shared
+// CI/cloud IPs. This swaps Maven Central for Google's official mirror of it, for Gradle and for
+// the android-all jars Robolectric downloads at test time. Normal builds are unaffected.
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2'
+settingsEvaluated { s ->
+    def repos = s.dependencyResolutionManagement.repositories
+    def central = repos.findByName('MavenRepo')
+    if (central != null) repos.remove(central)
+    repos.maven { name = 'CentralMirror'; url = mirror }
+}
+allprojects {
+    tasks.withType(Test).configureEach {
+        systemProperty 'robolectric.dependency.repo.url', mirror
+        systemProperty 'robolectric.dependency.repo.id', 'central-mirror'
+    }
+}
