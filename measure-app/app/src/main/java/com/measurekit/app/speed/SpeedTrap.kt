@@ -48,15 +48,23 @@ class GateDetector(
         background = null
     }
 
+    private companion object {
+        /** If at least this much of the line is unchanged, a change is an object, not exposure. */
+        const val UNCHANGED_FRACTION = 0.15
+    }
+
     fun score(samples: FloatArray, threshold: Float): Float {
         val bg = background
         if (bg == null || bg.size != samples.size) {
             background = samples.copyOf()
             return 0f
         }
-        // The median difference is the overall brightness shift (auto exposure); an object
-        // covering less than half the line doesn't move it.
-        val offset = FloatArray(samples.size) { samples[it] - bg[it] }.sorted()[samples.size / 2]
+        // Auto exposure shifts the whole line by about the same amount, so the median difference
+        // is that shift. But if a fair part of the line is unchanged, the change isn't global:
+        // it's an object (even one covering most of the line), and there's no shift to remove.
+        val diffs = FloatArray(samples.size) { samples[it] - bg[it] }
+        val unchanged = diffs.count { abs(it) <= pixelDelta }
+        val offset = if (unchanged >= samples.size * UNCHANGED_FRACTION) 0f else diffs.sorted()[samples.size / 2]
         var changed = 0
         for (i in samples.indices) {
             if (abs(samples[i] - bg[i] - offset) > pixelDelta) changed++

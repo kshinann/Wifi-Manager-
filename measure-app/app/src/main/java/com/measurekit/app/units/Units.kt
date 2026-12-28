@@ -67,8 +67,19 @@ object Units {
     /** Unit that the liquid calculator's dimension inputs are typed in. */
     fun inputLengthUnit(system: UnitSystem): String = if (system == UnitSystem.METRIC) "cm" else "in"
 
+    fun metersToInput(meters: Double, system: UnitSystem): Double =
+        if (system == UnitSystem.METRIC) meters * 100 else meters / METERS_PER_INCH
+
     fun inputToMeters(value: Double, system: UnitSystem): Double =
         if (system == UnitSystem.METRIC) value / 100 else value * METERS_PER_INCH
+
+    /** Parses a typed number, accepting a comma as the decimal separator. */
+    fun parseInput(text: String): Double? = text.replace(',', '.').toDoubleOrNull()
+
+    /** A value for an input field: up to 3 decimals, without trailing zeros. */
+    fun formatInput(value: Double): String =
+        java.math.BigDecimal.valueOf(value).setScale(3, java.math.RoundingMode.HALF_UP)
+            .stripTrailingZeros().toPlainString()
 
     private fun fmt(value: Double, decimals: Int, unit: String): String =
         String.format(Locale.US, "%.${decimals}f %s", value, unit)

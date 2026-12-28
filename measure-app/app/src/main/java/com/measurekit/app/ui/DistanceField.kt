@@ -19,7 +19,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.measurekit.app.MeasurementStore
 import com.measurekit.app.units.UnitSystem
 import com.measurekit.app.units.Units
-import java.util.Locale
 
 /**
  * Text field for a real-world distance, typed in metres or feet, with a shortcut that fills in
@@ -32,28 +31,42 @@ fun DistanceField(
     onMeters: (Double?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // The exact value is kept in metres; the text is only how it's shown in the current unit.
+    // So switching Metric/Imperial converts the text instead of reinterpreting it, and the
+    // "Use AR length" chip keeps full precision.
     var text by rememberSaveable { mutableStateOf("") }
+    var meters by rememberSaveable { mutableStateOf<Double?>(null) }
+    var textUnits by rememberSaveable { mutableStateOf(units) }
     val arLength by MeasurementStore.lastLengthMeters.collectAsStateWithLifecycle()
 
-    val report by rememberUpdatedState(onMeters)
-    LaunchedEffect(text, units) {
-        val v = text.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
-        report(v?.let { Units.distanceInputToMeters(it, units) })
+    LaunchedEffect(units) {
+        if (textUnits != units) {
+            meters?.let { text = Units.formatInput(Units.metersToDistanceInput(it, units)) }
+            textUnits = units
+        }
     }
+    val report by rememberUpdatedState(onMeters)
+    LaunchedEffect(meters) { report(meters) }
 
     Column(modifier) {
         OutlinedTextField(
             value = text,
-            onValueChange = { text = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+            onValueChange = {
+                text = it.filter { c -> c.isDigit() || c == '.' || c == ',' }
+                meters = Units.parseInput(text)?.takeIf { v -> v > 0 }?.let { v -> Units.distanceInputToMeters(v, units) }
+            },
             label = { Text("$label (${Units.distanceInputUnit(units)})") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.fillMaxWidth(),
         )
-        arLength?.let { meters ->
+        arLength?.let { ar ->
             AssistChip(
-                onClick = { text = String.format(Locale.US, "%.2f", Units.metersToDistanceInput(meters, units)) },
-                label = { Text("Use AR length: ${Units.length(meters, units)}") },
+                onClick = {
+                    meters = ar
+                    text = Units.formatInput(Units.metersToDistanceInput(ar, units))
+                },
+                label = { Text("Use AR length: ${Units.length(ar, units)}") },
             )
         }
     }

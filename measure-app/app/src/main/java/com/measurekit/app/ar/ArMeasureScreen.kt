@@ -211,6 +211,8 @@ private fun MeasureOverlay(state: ArFrameState, mode: ArMode, units: UnitSystem,
             drawLine(accent, start, end, strokeWidth = 6f)
             val meters = if (mode == ArMode.BOX && j == 3) {
                 MeasureGeometry.heightAbove(state.points.take(3), state.points[3])
+            } else if (mode == ArMode.BOX && j == 2) {
+                MeasureGeometry.distanceToLine(state.points[2], state.points[0], state.points[1])
             } else {
                 state.points[i].distanceTo(state.points[j])
             }
@@ -232,6 +234,8 @@ private fun MeasureOverlay(state: ArFrameState, mode: ArMode, units: UnitSystem,
             )
             val live = if (mode == ArMode.BOX && pts.size == 3) {
                 MeasureGeometry.heightAbove(state.points, reticle)
+            } else if (mode == ArMode.BOX && pts.size == 2) {
+                MeasureGeometry.distanceToLine(reticle, state.points[0], state.points[1])
             } else {
                 state.points.last().distanceTo(reticle)
             }

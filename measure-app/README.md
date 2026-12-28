@@ -64,7 +64,9 @@ Open `measure-app/` in Android Studio (Ladybug or newer), or run:
 ```bash
 cd measure-app
 ./gradlew assembleDebug        # APK in app/build/outputs/apk/debug/
-./gradlew testDebugUnitTest    # unit tests for geometry, liquid volume, speed trap, video speed and units
+./gradlew testDebugUnitTest    # 124 JVM tests: logic + Robolectric/Compose UI tests
+# If Maven Central answers HTTP 429 for Robolectric's jars (shared cloud/CI IPs), use Google's mirror:
+./gradlew --init-script gradle/central-mirror.init.gradle testDebugUnitTest
 ```
 
 Toolchain: AGP 8.7.3, Kotlin 2.0.21, Gradle 8.14.3, compile/target SDK 35, JDK 17+.

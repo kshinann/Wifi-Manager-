@@ -18,9 +18,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -39,17 +39,36 @@ private enum class Shape(val label: String, val fields: List<Pair<String, String
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiquidScreen(units: UnitSystem, modifier: Modifier = Modifier) {
-    var shape by remember { mutableStateOf(Shape.CYLINDER) }
-    val inputs = remember { mutableStateMapOf<String, String>() }
+    // Saveable, so the inputs survive a visit to the Length/Size tabs to measure the container.
+    // Values are kept in metres; the texts are how they're shown in the current unit, so
+    // switching Metric/Imperial converts them instead of reinterpreting them.
+    var shape by rememberSaveable { mutableStateOf(Shape.CYLINDER) }
+    var texts by rememberSaveable { mutableStateOf(HashMap<String, String>()) }
+    var meters by rememberSaveable { mutableStateOf(HashMap<String, Double>()) }
+    var textUnits by rememberSaveable { mutableStateOf(units) }
     val unit = Units.inputLengthUnit(units)
 
-    fun value(key: String): Double? =
-        inputs[key]?.replace(',', '.')?.toDoubleOrNull()?.takeIf { it >= 0 }?.let { Units.inputToMeters(it, units) }
+    LaunchedEffect(units) {
+        if (textUnits != units) {
+            texts = HashMap(texts).apply {
+                for ((key, m) in meters) put(key, Units.formatInput(Units.metersToInput(m, units)))
+            }
+            textUnits = units
+        }
+    }
+
+    fun value(key: String): Double? = meters[key]
 
     val container: Container? = when (shape) {
         Shape.CYLINDER -> ifAll(value("d"), value("h")) { (d, h) -> Container.Cylinder(d, h) }
         Shape.BOX -> ifAll(value("l"), value("w"), value("h")) { (l, w, h) -> Container.Box(l, w, h) }
-        Shape.CUP -> ifAll(value("d1"), value("d2"), value("h")) { (a, b, h) -> Container.Frustum(a, b, h) }
+        // A cone (one diameter 0) is a valid cup shape.
+        Shape.CUP -> {
+            val d1 = value("d1")
+            val d2 = value("d2")
+            val h = value("h")
+            if (d1 != null && d2 != null && h != null && h > 0 && (d1 > 0 || d2 > 0)) Container.Frustum(d1, d2, h) else null
+        }
         Shape.HORIZONTAL -> ifAll(value("d"), value("l")) { (d, l) -> Container.HorizontalCylinder(d, l) }
     }
     val fill = value("fill")
@@ -75,8 +94,13 @@ fun LiquidScreen(units: UnitSystem, modifier: Modifier = Modifier) {
         }
         shape.fields.forEach { (key, label) ->
             OutlinedTextField(
-                value = inputs[key].orEmpty(),
-                onValueChange = { inputs[key] = it.filter { c -> c.isDigit() || c == '.' || c == ',' } },
+                value = texts[key].orEmpty(),
+                onValueChange = { typed ->
+                    val clean = typed.filter { c -> c.isDigit() || c == '.' || c == ',' }
+                    texts = HashMap(texts).apply { put(key, clean) }
+                    val m = Units.parseInput(clean)?.takeIf { it >= 0 }?.let { Units.inputToMeters(it, units) }
+                    meters = HashMap(meters).apply { if (m != null) put(key, m) else remove(key) }
+                },
                 label = { Text("$label ($unit)") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

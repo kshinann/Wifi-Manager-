@@ -116,8 +116,9 @@ class DistanceFieldTest {
         show(UnitSystem.IMPERIAL)
         rule.onNodeWithText("Use AR length: 3.28 ft").assertExists().performClick()
         rule.waitForIdle()
-        field.assert(hasText("3.28"))
-        assertEquals(3.28 * 0.3048, reported!!, 1e-12)
+        field.assert(hasText("3.281"))
+        // The exact AR value is reported, not the rounded text.
+        assertEquals(1.0, reported!!, 1e-12)
     }
 
     /**
@@ -139,7 +140,8 @@ class DistanceFieldTest {
         assertEquals(10.0, reported!!, 0.0)
         units = UnitSystem.IMPERIAL
         rule.waitForIdle()
-        // The same text is now read as feet (see report: values are reinterpreted, not converted).
-        assertEquals(3.048, reported!!, 1e-12)
+        // The value is kept; the text is converted to feet.
+        assertEquals(10.0, reported!!, 1e-12)
+        field.assert(hasText("32.808"))
     }
 }

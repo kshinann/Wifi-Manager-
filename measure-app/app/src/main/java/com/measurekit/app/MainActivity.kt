@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -53,6 +54,7 @@ class MainActivity : ComponentActivity() {
 private fun MeasureKitApp() {
     var tool by rememberSaveable { mutableStateOf(Tool.LENGTH) }
     var units by rememberSaveable { mutableStateOf(UnitSystem.METRIC) }
+    val tabState = rememberSaveableStateHolder()
 
     Scaffold(
         topBar = {
@@ -81,11 +83,14 @@ private fun MeasureKitApp() {
         val content = Modifier
             .fillMaxSize()
             .padding(padding)
-        when (tool) {
-            Tool.LENGTH -> ArMeasureScreen(ArMode.LENGTH, units, content)
-            Tool.SIZE -> ArMeasureScreen(ArMode.BOX, units, content)
-            Tool.LIQUID -> LiquidScreen(units, content)
-            Tool.SPEED -> SpeedScreen(units, content)
+        // Keeps each tab's saveable state (typed values, chosen shape) while another tab is open.
+        tabState.SaveableStateProvider(tool) {
+            when (tool) {
+                Tool.LENGTH -> ArMeasureScreen(ArMode.LENGTH, units, content)
+                Tool.SIZE -> ArMeasureScreen(ArMode.BOX, units, content)
+                Tool.LIQUID -> LiquidScreen(units, content)
+                Tool.SPEED -> SpeedScreen(units, content)
+            }
         }
     }
 }
