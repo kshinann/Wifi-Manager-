@@ -34,7 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.TextStyle
@@ -168,6 +171,7 @@ private fun MeasureOverlay(state: ArFrameState, mode: ArMode, units: UnitSystem,
     val textMeasurer = rememberTextMeasurer()
     val accent = Color(0xFFFFD54F)
     val labelStyle = TextStyle(color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    val distanceStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium)
 
     Canvas(modifier) {
         fun label(text: String, at: Offset) {
@@ -180,6 +184,18 @@ private fun MeasureOverlay(state: ArFrameState, mode: ArMode, units: UnitSystem,
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(12f, 12f),
             )
             drawText(layout, topLeft = topLeft)
+        }
+
+        // Detected surfaces: points can only be placed inside these.
+        val outlineEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 10f))
+        for (outline in state.planes) {
+            val path = Path().apply {
+                moveTo(outline[0].x, outline[0].y)
+                for (k in 1 until outline.size) lineTo(outline[k].x, outline[k].y)
+                close()
+            }
+            drawPath(path, Color.White.copy(alpha = 0.12f))
+            drawPath(path, Color.White.copy(alpha = 0.7f), style = Stroke(width = 3f, pathEffect = outlineEffect))
         }
 
         val pts = state.screenPoints
@@ -222,9 +238,25 @@ private fun MeasureOverlay(state: ArFrameState, mode: ArMode, units: UnitSystem,
             label(Units.length(live, units), center + Offset(0f, -70f))
         }
 
-        val reticleColor = if (reticle != null) Color(0xFF66BB6A) else Color.White
-        drawCircle(reticleColor, radius = 28f, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(4f))
+        // Green: on a detected surface. Orange: only a depth guess, can't place. White: nothing.
+        val reticleColor = when {
+            reticle != null -> Color(0xFF66BB6A)
+            state.reticleWeak -> Color(0xFFFFA726)
+            else -> Color.White
+        }
+        drawCircle(reticleColor, radius = 28f, center = center, style = Stroke(4f))
         drawCircle(reticleColor, radius = 5f, center = center)
+        // How far the surface is from the phone. If this is clearly wrong (e.g. 1.5 m for a desk
+        // 40 cm away), ARCore's scale is off and readings will be too.
+        state.reticleDistance?.let { d ->
+            val layout = textMeasurer.measure("${Units.length(d.toDouble(), units)} away", distanceStyle)
+            drawText(
+                layout,
+                color = reticleColor,
+                topLeft = center + Offset(-layout.size.width / 2f, 40f),
+                shadow = Shadow(Color.Black, Offset(1f, 1f), 4f),
+            )
+        }
     }
 }
 

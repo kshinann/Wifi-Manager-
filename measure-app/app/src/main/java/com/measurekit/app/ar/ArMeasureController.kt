@@ -31,10 +31,19 @@ data class ArFrameState(
     val points: List<Vec3> = emptyList(),
     /** The same points projected to the screen; null when behind the camera. */
     val screenPoints: List<ScreenPoint?> = emptyList(),
-    /** Surface point under the centre crosshair, if any. */
+    /** Surface point under the centre crosshair that a point can be placed on, if any. */
     val reticle: Vec3? = null,
+    /** Distance from the phone to the surface under the crosshair, in metres (solid or not). */
+    val reticleDistance: Float? = null,
+    /** True when the crosshair is over a depth guess rather than a detected surface. */
+    val reticleWeak: Boolean = false,
+    /** Outlines of the detected surfaces, projected to the screen. */
+    val planes: List<List<ScreenPoint>> = emptyList(),
     val error: String? = null,
 )
+
+/** What the centre crosshair is pointing at. Only [solid] hits are used to place points. */
+private class CenterHit(val hit: HitResult, val solid: Boolean)
 
 /**
  * Owns the ARCore session and its anchors. All ARCore calls happen on the GL thread;
@@ -136,32 +145,54 @@ class ArMeasureController(private val maxPoints: Int) : GLSurfaceView.Renderer {
         val camera = frame.camera
         if (camera.trackingState != TrackingState.TRACKING) {
             processCommands(hit = null)
-            publish(frame, tracking = false, hint = hintFor(camera.trackingFailureReason), reticle = null)
+            publish(frame, tracking = false, hint = hintFor(camera.trackingFailureReason), reticle = null, center = null, planes = emptyList())
             return
         }
 
-        val hit = centerHit(frame)
-        processCommands(hit)
+        val center = centerHit(frame)
+        val solid = center?.takeIf { it.solid }?.hit
+        processCommands(solid)
 
-        val hasPlanes = s.getAllTrackables(Plane::class.java).any { it.trackingState == TrackingState.TRACKING }
+        val planes = s.getAllTrackables(Plane::class.java)
+            .filter { it.trackingState == TrackingState.TRACKING && it.subsumedBy == null }
+        val distance = center?.hit?.distance
         val hint = when {
-            hit != null -> null
-            !hasPlanes -> "Move your phone slowly to find surfaces"
-            else -> "Aim the crosshair at a surface"
+            planes.isEmpty() -> "Move your phone slowly over a textured surface to find it"
+            center == null -> "Aim the crosshair at a detected surface"
+            !center.solid -> "Surface not locked here. Aim at the dotted area or move slowly"
+            distance != null && distance > FAR_METERS -> "Far away: readings are less accurate beyond ${FAR_METERS.toInt()} m"
+            else -> null
         }
-        val reticle = hit?.hitPose?.let { Vec3(it.tx(), it.ty(), it.tz()) }
-        publish(frame, tracking = true, hint = hint, reticle = reticle)
+        val reticle = solid?.hitPose?.let { Vec3(it.tx(), it.ty(), it.tz()) }
+        publish(frame, tracking = true, hint = hint, reticle = reticle, center = center, planes = planes)
     }
 
-    private fun centerHit(frame: Frame): HitResult? =
-        frame.hitTest(viewWidth / 2f, viewHeight / 2f).firstOrNull { hit ->
+    /**
+     * Prefers a detected surface (plane). Single feature points and depth estimates can sit at the
+     * wrong depth on plain, dark or shiny surfaces, which makes points drift and readings far too
+     * large, so they are reported as weak and can't be used to place points. A plane hit that
+     * lies well behind a depth hit is ignored, because the ray then passes through something
+     * standing in front of the plane (e.g. a box on the floor).
+     */
+    private fun centerHit(frame: Frame): CenterHit? {
+        val hits = frame.hitTest(viewWidth / 2f, viewHeight / 2f)
+        val weak = hits.firstOrNull { hit ->
             when (val t = hit.trackable) {
-                is Plane -> t.isPoseInPolygon(hit.hitPose)
                 is DepthPoint -> true
                 is Point -> t.orientationMode == Point.OrientationMode.ESTIMATED_SURFACE_NORMAL
                 else -> false
             }
         }
+        val plane = hits.firstOrNull { hit ->
+            val t = hit.trackable
+            t is Plane && t.subsumedBy == null && t.isPoseInPolygon(hit.hitPose)
+        }
+        return when {
+            plane != null && (weak == null || weak.distance > plane.distance * OCCLUSION_RATIO) -> CenterHit(plane, true)
+            weak != null -> CenterHit(weak, false)
+            else -> null
+        }
+    }
 
     private fun processCommands(hit: HitResult?) {
         while (true) {
@@ -176,24 +207,47 @@ class ArMeasureController(private val maxPoints: Int) : GLSurfaceView.Renderer {
         }
     }
 
-    private fun publish(frame: Frame, tracking: Boolean, hint: String?, reticle: Vec3?) {
+    private fun publish(
+        frame: Frame,
+        tracking: Boolean,
+        hint: String?,
+        reticle: Vec3?,
+        center: CenterHit?,
+        planes: List<Plane>,
+    ) {
         val points = anchors.map { a -> a.pose.let { Vec3(it.tx(), it.ty(), it.tz()) } }
-        val screen = if (tracking) {
+        if (tracking) {
             frame.camera.getViewMatrix(viewMatrix, 0)
             frame.camera.getProjectionMatrix(projMatrix, 0, 0.05f, 100f)
             Matrix.multiplyMM(viewProj, 0, projMatrix, 0, viewMatrix, 0)
-            points.map(::project)
-        } else {
-            points.map { null }
         }
         _state.value = ArFrameState(
             tracking = tracking,
             hint = hint,
             points = points,
-            screenPoints = screen,
+            screenPoints = if (tracking) points.map(::project) else points.map { null },
             reticle = reticle,
+            reticleDistance = center?.hit?.distance,
+            reticleWeak = center != null && !center.solid,
+            planes = if (tracking) planes.mapNotNull(::projectOutline) else emptyList(),
             error = null,
         )
+    }
+
+    /** The plane's boundary on screen, or null if part of it is behind the camera. */
+    private fun projectOutline(plane: Plane): List<ScreenPoint>? {
+        val polygon = plane.polygon.duplicate().apply { rewind() }
+        val pose = plane.centerPose
+        val out = ArrayList<ScreenPoint>(polygon.remaining() / 2)
+        val local = FloatArray(3)
+        while (polygon.remaining() >= 2) {
+            local[0] = polygon.get()
+            local[1] = 0f
+            local[2] = polygon.get()
+            val w = pose.transformPoint(local)
+            out += project(Vec3(w[0], w[1], w[2])) ?: return null
+        }
+        return out.takeIf { it.size >= 3 }
     }
 
     private fun project(p: Vec3): ScreenPoint? {
@@ -204,6 +258,13 @@ class ArMeasureController(private val maxPoints: Int) : GLSurfaceView.Renderer {
         val ndcX = clip[0] / clip[3]
         val ndcY = clip[1] / clip[3]
         return ScreenPoint((ndcX + 1f) / 2f * viewWidth, (1f - ndcY) / 2f * viewHeight)
+    }
+
+    private companion object {
+        /** Beyond this distance ARCore's estimates get noticeably less accurate. */
+        const val FAR_METERS = 5f
+        /** A depth hit closer than this fraction of the plane hit means something is in front of the plane. */
+        const val OCCLUSION_RATIO = 0.85f
     }
 
     private fun hintFor(reason: TrackingFailureReason): String = when (reason) {

@@ -13,10 +13,19 @@ The **Metric / Imperial** toggle in the top bar switches every reading (cm/m ↔
 The last AR **Length** measurement can be reused as a distance in the Speed tool ("Use AR length").
 
 ## Using the AR tools
-1. Move the phone slowly until the crosshair turns green (it has found a surface).
-2. Aim at a point and tap **+**. A dashed line and a live reading follow the crosshair.
-3. **Size:** place corner 1, corner 2 (width) and corner 3 (depth) on the base, then aim at the box's top surface and tap **+** to get the height.
-4. **Undo** removes the last point. **Delete** clears everything.
+1. Move the phone slowly over a textured surface (wood grain, carpet, a patterned floor) until a
+   dotted area appears: that's a detected surface.
+2. Aim the crosshair at the dotted area. The crosshair shows what it's pointing at:
+   - **green**: on a detected surface; tap **+** to place a point
+   - **orange**: only a rough depth guess (plain, dark or shiny surfaces); points can't be placed
+     there because they would drift and give readings that are far too large
+   - **white**: nothing found yet
+
+   The text under the crosshair is the distance from the phone to the surface. If it's clearly
+   wrong (say 1.5 m for a desk 40 cm away), tracking hasn't settled: move the phone around a bit more.
+3. Tap **+** for each point. A dashed line and a live reading follow the crosshair.
+4. **Size:** place corner 1, corner 2 (width) and corner 3 (depth) on the base, then aim at the box's top surface and tap **+** to get the height.
+5. **Undo** removes the last point. **Delete** clears everything.
 
 Accuracy is typically within 1–3 cm at arm's length on textured, well-lit surfaces. Phones that support the ARCore Depth API also get hits on surfaces where no plane has been detected.
 
